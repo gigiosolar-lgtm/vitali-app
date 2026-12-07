@@ -369,8 +369,8 @@ function createDatabase(dbPath) {
     db.prepare("INSERT INTO subscriptions (family_id, plan_code, status, language, max_members) VALUES ('default', 'familiar_pro_trial', 'active', 'es', 6)").run();
   }
 
-  const countContacts = db.prepare('SELECT COUNT(*) AS c FROM contacts').get().c;
-  if (countContacts === 0) {
+  const settingsCount = db.prepare('SELECT COUNT(*) AS c FROM app_settings').get().c;
+  if (settingsCount === 0) {
     seedInitialData(db);
   }
 
@@ -435,120 +435,26 @@ function createDatabase(dbPath) {
 }
 
 function seedInitialData(db) {
-  const today = new Date().toISOString().slice(0, 10);
-  const in2Days = addDaysISO(today, 2);
-  const in4Days = addDaysISO(today, 4);
-  const in7Days = addDaysISO(today, 7);
-
+  // Arranque 100% LIMPIO: sin contactos falsos, sin tareas ni teléfonos inventados.
   const setSetting = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
   setSetting.run('assistant_name', 'Vitali');
-  setSetting.run('mom_name', 'Mamá');
+  setSetting.run('user_name', '');
+  setSetting.run('usage_profile', 'familia');
+  setSetting.run('notify_mode', 'sonoro');
   setSetting.run('language', 'es');
-  setSetting.run('family_pin', '1234');
+  setSetting.run('onboarding_completed', '0');
   setSetting.run('default_alarm_tone', 'alarma');
   setSetting.run('telegram_bot_token', '');
   setSetting.run('telegram_chat_id', '');
-  setSetting.run('whatsapp_primary_phone', '50760001122');
+  setSetting.run('whatsapp_primary_phone', '');
   setSetting.run('emergency_country', 'Panamá / EE.UU.');
   setSetting.run('emergency_number', '911');
   setSetting.run('police_number', '104');
   setSetting.run('fire_number', '103');
-  setSetting.run('private_ambulance_name', 'Ambulancia Privada (Contratada)');
-  setSetting.run('private_ambulance_phone', '+5078009110');
-  setSetting.run('security_extra_name', 'Garita / Seguridad Vecinal');
-  setSetting.run('security_extra_phone', '+50760000104');
-
-  const insertContact = db.prepare(`
-    INSERT INTO contacts (id, name, role, voice_aliases, phone, messaging_channel, messaging_handle, is_provider, priority_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertContact.run('c_hijo', 'Mi Hijo (Carlos)', 'Hijo', 'hijo,carlos,mi hijo', '+50760001122', 'whatsapp', '50760001122', 0, 1);
-  insertContact.run('c_hija', 'Mi Hija (Laura)', 'Hija', 'hija,laura,mi hija', '+50760003344', 'telegram', 'laura_familia', 0, 2);
-  insertContact.run('c_doctor', 'Mi Médico (Dr. Ramírez)', 'Médico', 'doctor,medico,médico,ramirez,ramírez', '+5072005500', 'whatsapp', '5072005500', 0, 3);
-  insertContact.run('c_amiga', 'Mejor Amiga (Rosa)', 'Amiga', 'amiga,mejor amiga,rosa', '+50760007788', 'whatsapp', '50760007788', 0, 4);
-  insertContact.run('c_nieto', 'Mi Nieto (Santi)', 'Nieto', 'nieto,santi,mi nieto', '+50760009900', 'wechat', 'santi_wechat', 0, 5);
-  insertContact.run('c_gas', 'Compañía de Gas Express', 'Proveedor Gas', 'gas,compañia de gas,tanque de gas', '+5078004277', 'whatsapp', '5078004277', 1, 1);
-  insertContact.run('c_farmacia', 'Farmacia Cercana 24h', 'Farmacia', 'farmacia,medicinas', '+5072008899', 'whatsapp', '5072008899', 1, 2);
-
-  const insertTask = db.prepare(`
-    INSERT INTO tasks (
-      id, title, category, recurrence_type, recurrence_value, pre_notice_days,
-      next_due_date, due_time, status, pre_question, due_question,
-      alarm_tone, alarm_minutes, escalation_contact_id, provider_contact_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  insertTask.run(
-    't_gas', 'Comprar tanque de gas', 'Suministros', 'cycle_days', 30, 3,
-    in2Days, '09:00', 'pre_aviso',
-    'Óyeme, hay que comprar el gas pronto. ¿Lo recuerdas?',
-    'Hoy toca comprar el gas. ¿Ya compraste el gas?',
-    'amable', 30, 'c_hijo', 'c_gas'
-  );
-  insertTask.run(
-    't_meds', 'Pastilla de la presión (Losartán)', 'Medicina', 'daily', 1, 0,
-    today, '08:30', 'dia_clave',
-    'Recuerda tu medicina de la mañana.',
-    '¿Ya te tomaste tu pastilla de la presión de hoy?',
-    'medicina', 15, 'c_hijo', 'c_farmacia'
-  );
-  insertTask.run(
-    't_luz', 'Pagar recibo de luz', 'Servicios', 'monthly_day', 15, 3,
-    in4Days, '10:00', 'pre_aviso',
-    'El día 15 vence el pago de la luz. ¿Lo recuerdas?',
-    'Hoy toca pagar la luz. ¿Ya hiciste el pago?',
-    'amable', 60, 'c_hija', null
-  );
-  insertTask.run(
-    't_agua', 'Pagar recibo de agua', 'Servicios', 'monthly_day', 20, 3,
-    in7Days, '10:00', 'pre_aviso',
-    'El día 20 toca pagar el agua. ¿Lo tienes presente?',
-    'Hoy toca pagar el agua. ¿Ya pudiste pagarlo?',
-    'amable', 60, 'c_hijo', null
-  );
-  insertTask.run(
-    't_hospital', 'Cita de hospital (Cardiología)', 'Salud', 'once', 0, 2,
-    in4Days, '10:30', 'pre_aviso',
-    'Esta semana tienes cita en el hospital con cardiología. ¿Lo recuerdas?',
-    'Hoy es tu cita en el hospital. ¿Ya estás lista o necesitas que te lleven?',
-    'medicina', 45, 'c_hijo', 'c_doctor'
-  );
-
-  const insertSuper = db.prepare('INSERT INTO supermarket_items (id, name, frequency_label, needed) VALUES (?, ?, ?, ?)');
-  insertSuper.run('s1', 'Leche deslactosada (2 cajas)', 'Cada semana', 1);
-  insertSuper.run('s2', 'Café molido tradicional', 'Cada 15 días', 1);
-  insertSuper.run('s3', 'Arroz blanco (2 kg)', 'Cada 15 días', 0);
-  insertSuper.run('s4', 'Frutas frescas (banano y papaya)', 'Cada semana', 1);
-  insertSuper.run('s5', 'Pan integral y queso fresco', 'Cada semana', 0);
-  insertSuper.run('s6', 'Detergente y papel higiénico', 'Cada mes', 1);
-
-  const ev1Token = 'amigas-' + crypto.randomBytes(3).toString('hex');
-  const ev2Token = 'abuela-' + crypto.randomBytes(3).toString('hex');
-  const insertEv = db.prepare(`
-    INSERT INTO group_events (id, token, title, group_name, event_date, event_time, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertEv.run('ev_amigas', ev1Token, 'Reunión con mis amigas (Café del sábado)', 'Amigas', in4Days, '16:00', 'Mamá');
-  insertEv.run('ev_abuela', ev2Token, 'Celebración Cumpleaños de la Abuela', 'Familia', in7Days, '13:00', 'Mamá');
-
-  const insertRsvp = db.prepare(`
-    INSERT INTO group_rsvps (id, event_id, guest_name, status, note, channel, responded_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertRsvp.run('r1', 'ev_amigas', 'María', 'si_voy', 'Yo llevo galletas', 'WhatsApp', today + ' 08:30');
-  insertRsvp.run('r2', 'ev_amigas', 'Carmen', 'si_voy', '¡Ahí nos vemos!', 'App', today + ' 08:45');
-  insertRsvp.run('r3', 'ev_amigas', 'Rosa', 'pendiente', '', 'WhatsApp', '');
-  insertRsvp.run('r4', 'ev_amigas', 'Ana Lucía', 'pendiente', '', 'WhatsApp', '');
-
-  insertRsvp.run('r5', 'ev_abuela', 'Carlos (Hijo)', 'si_voy', 'Yo llevo el pastel', 'App', today + ' 08:20');
-  insertRsvp.run('r6', 'ev_abuela', 'Laura (Hija)', 'si_voy', 'Llego desde temprano', 'WhatsApp', today + ' 08:40');
-  insertRsvp.run('r7', 'ev_abuela', 'Tío Roberto', 'pendiente', '', 'WhatsApp', '');
-
-  db.prepare('INSERT INTO activity_log (tag, message, visible_to_mom) VALUES (?, ?, ?)').run(
-    'SISTEMA',
-    'Vitali lista: plantillas básicas, recordatorios libres, llamadas rápidas por voz, tonos 3ª edad y base multi-idioma activos.',
-    1
-  );
+  setSetting.run('private_ambulance_name', '');
+  setSetting.run('private_ambulance_phone', '');
+  setSetting.run('security_extra_name', '');
+  setSetting.run('security_extra_phone', '');
 }
 
 module.exports = { createDatabase, computeNextDueDate, addDaysISO, TASK_TEMPLATES, formatRecurrenceLabel };

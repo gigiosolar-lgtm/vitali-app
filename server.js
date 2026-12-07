@@ -580,15 +580,63 @@ function createServer(options = {}) {
         return sendJson(res, 200, { ok: true, spokenAnnouncement });
       }
 
+      // Complete clean first-time onboarding (sets name, country emergency numbers, usage profile, optional first contact)
+      if (req.method === 'POST' && pathname === '/api/onboarding') {
+        const body = await parseBody(req);
+        const stmt = store.db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))");
+        if (typeof body.user_name === 'string') stmt.run('user_name', body.user_name.trim());
+        if (typeof body.language === 'string') stmt.run('language', body.language.trim());
+        if (typeof body.usage_profile === 'string') stmt.run('usage_profile', body.usage_profile.trim());
+        if (typeof body.notify_mode === 'string') stmt.run('notify_mode', body.notify_mode.trim());
+        if (typeof body.emergency_country === 'string') stmt.run('emergency_country', body.emergency_country.trim());
+        if (typeof body.emergency_number === 'string') stmt.run('emergency_number', body.emergency_number.trim());
+        if (typeof body.police_number === 'string') stmt.run('police_number', body.police_number.trim());
+        if (typeof body.fire_number === 'string') stmt.run('fire_number', body.fire_number.trim());
+        stmt.run('onboarding_completed', '1');
+
+        if (body.first_contact && body.first_contact.name && body.first_contact.phone) {
+          const cid = 'c_' + crypto.randomBytes(4).toString('hex');
+          const cname = String(body.first_contact.name).trim();
+          const cphone = String(body.first_contact.phone).trim();
+          const cchan = String(body.first_contact.channel || 'whatsapp').toLowerCase();
+          store.db.prepare(`
+            INSERT INTO contacts (id, name, role, voice_aliases, phone, messaging_channel, messaging_handle, is_provider, priority_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1)
+          `).run(cid, cname, cname, cname.toLowerCase(), cphone, cchan, cphone.replace(/[^\d]/g, ''));
+          stmt.run('whatsapp_primary_phone', cphone.replace(/[^\d]/g, ''));
+        }
+
+        store.log('BIENVENIDA', 'Perfil inicial de Vitali configurado.', true);
+        broadcast('refresh', { reason: 'onboarding_completed' });
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // Reset to completely clean state (for testing onboarding or starting fresh)
+      if (req.method === 'POST' && pathname === '/api/reset-clean') {
+        store.db.exec(`
+          DELETE FROM group_rsvps;
+          DELETE FROM group_events;
+          DELETE FROM silent_alerts;
+          DELETE FROM tasks;
+          DELETE FROM supermarket_items;
+          DELETE FROM contacts;
+          DELETE FROM activity_log;
+        `);
+        store.db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('onboarding_completed', '0')").run();
+        store.db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('user_name', '')").run();
+        broadcast('refresh', { reason: 'reset_clean' });
+        return sendJson(res, 200, { ok: true });
+      }
+
       // Settings update (assistant name, Telegram $0 bot, WhatsApp family phone)
       if (req.method === 'POST' && pathname === '/api/settings') {
         const body = await parseBody(req);
         const stmt = store.db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))");
         const allowed = [
-          'assistant_name', 'mom_name', 'language', 'default_alarm_tone',
-          'telegram_bot_token', 'telegram_chat_id', 'whatsapp_primary_phone',
-          'emergency_country', 'emergency_number', 'police_number', 'fire_number',
-          'private_ambulance_name', 'private_ambulance_phone',
+          'assistant_name', 'user_name', 'usage_profile', 'notify_mode', 'onboarding_completed',
+          'language', 'default_alarm_tone', 'telegram_bot_token', 'telegram_chat_id',
+          'whatsapp_primary_phone', 'emergency_country', 'emergency_number', 'police_number',
+          'fire_number', 'private_ambulance_name', 'private_ambulance_phone',
           'security_extra_name', 'security_extra_phone'
         ];
         for (const k of allowed) {
