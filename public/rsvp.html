@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Confirmar Invitación — Vitali</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="mom-body">
+  <div class="phone-shell" style="padding-bottom:24px;">
+    <header class="elena-header">
+      <div class="elena-top-row">
+        <div>
+          <h1 class="elena-title">Invitación Especial</h1>
+          <p class="elena-sub">Responde en 1 segundo (sin instalar ninguna app)</p>
+        </div>
+        <a href="/" class="icon-pill">Ir a Vitali</a>
+      </div>
+    </header>
+
+    <main id="rsvpMain" class="main-pad">
+      <div class="card">Cargando invitación...</div>
+    </main>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('token') || '';
+    let eventData = null;
+
+    async function loadEvent() {
+      const main = document.getElementById('rsvpMain');
+      if (!token) {
+        main.innerHTML = '<div class="card">Falta el código de invitación en el enlace.</div>';
+        return;
+      }
+      const res = await fetch('/api/rsvp/' + encodeURIComponent(token));
+      if (!res.ok) {
+        main.innerHTML = '<div class="card">Esta invitación no existe o ya expiró.</div>';
+        return;
+      }
+      eventData = await res.json();
+      render();
+    }
+
+    async function submitReply(status) {
+      const name = document.getElementById('guestName').value.trim();
+      const note = document.getElementById('guestNote').value.trim();
+      if (!name) {
+        alert('Por favor escribe tu nombre antes de confirmar.');
+        return;
+      }
+      const res = await fetch('/api/rsvp/' + encodeURIComponent(token), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guest_name: name,
+          status,
+          note,
+          channel: 'WhatsApp'
+        })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById('replyFeedback').innerHTML = `
+          <div class="card card-highlight" style="background:var(--success-soft); border-color:var(--success);">
+            <strong>¡Respuesta enviada!</strong><br/>
+            Vitali le leerá tu respuesta en voz alta a mamá ahora mismo.
+          </div>
+        `;
+        await loadEvent();
+      }
+    }
+
+    function render() {
+      const main = document.getElementById('rsvpMain');
+      main.innerHTML = `
+        <article class="card card-highlight">
+          <div class="card-meta">
+            <span>Grupo ${eventData.group_name}</span>
+            <span>${eventData.event_date} · ${eventData.event_time}</span>
+          </div>
+          <h2 class="card-title">${eventData.title}</h2>
+          <p style="font-size:15px; color:var(--muted); margin:6px 0 14px;">
+            Tu respuesta se sincroniza al instante con el calendario hablado de mamá.
+          </p>
+
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <input id="guestName" class="input" placeholder="Tu nombre (ej. Rosa)" list="guestSuggestions" />
+            <datalist id="guestSuggestions">
+              ${eventData.rsvps.map(r => `<option value="${r.guest_name}"></option>`).join('')}
+            </datalist>
+            <input id="guestNote" class="input" placeholder="Mensaje corto opcional (ej. Llevo café o postre)" />
+            <div class="btn-grid-2">
+              <button class="btn-giant btn-yes" onclick="submitReply('si_voy')">¡Sí voy!</button>
+              <button class="btn-giant btn-no" onclick="submitReply('no_puedo')">No puedo</button>
+            </div>
+          </div>
+        </article>
+
+        <div id="replyFeedback"></div>
+
+        <article class="card">
+          <h3 class="card-title" style="font-size:17px; margin-top:0;">Quiénes ya respondieron</h3>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${eventData.rsvps.map(r => {
+              const cls = r.status === 'si_voy' ? 'badge-success' : r.status === 'no_puedo' ? 'badge-danger' : 'badge-warning';
+              const txt = r.status === 'si_voy' ? 'Sí voy' : r.status === 'no_puedo' ? 'No puedo' : 'Pendiente';
+              return `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:var(--surface-soft); border-radius:12px;">
+                  <div>
+                    <strong>${r.guest_name}</strong>
+                    ${r.note ? `<div style="font-size:13px; color:var(--muted);">"${r.note}"</div>` : ''}
+                  </div>
+                  <span class="badge ${cls}">${txt}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </article>
+      `;
+    }
+
+    loadEvent();
+  </script>
+</body>
+</html>

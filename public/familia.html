@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel Familiar — Vitali</title>
+  <link rel="icon" href="/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="family-shell">
+    <header class="card" style="background:linear-gradient(135deg,#0F766E,#115E59); color:#fff; border:none; margin-bottom:14px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <img src="/icon-192.png" alt="Logo Vitali" style="width:48px; height:48px; border-radius:14px; border:2px solid rgba(255,255,255,0.35);" />
+          <div>
+            <h1 style="margin:0; font-size:22px; font-weight:800;">Vitali — Panel Familiar y Escalamiento Silencioso</h1>
+            <p style="margin:4px 0 0; font-size:14px; opacity:0.92;">
+              Plantillas básicas, recordatorios personalizados, marcación rápida editable, tonos 3ª edad y respaldo discreto.
+            </p>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <a href="/info" class="icon-pill">¿Qué es Vitali?</a>
+          <a href="/" class="icon-pill">Ver App Vitali</a>
+        </div>
+      </div>
+    </header>
+
+    <div id="familyMain" style="display:flex; flex-direction:column; gap:14px;"></div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/audio_engine.js"></script>
+  <script src="/app_familia.js"></script>
+</body>
+</html>

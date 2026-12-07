@@ -1,0 +1,22 @@
+{
+  "name": "vitali-app",
+  "version": "1.0.0",
+  "description": "Vitali — Plataforma móvil preventiva, hablada y dual (App + WhatsApp/Telegram/WeChat) para familias, adultos mayores y comunidades",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/verify_all.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "keywords": [
+    "elderly-care",
+    "senior-assistant",
+    "voice-reminders",
+    "pwa",
+    "zero-cost",
+    "whatsapp"
+  ],
+  "license": "MIT"
+}

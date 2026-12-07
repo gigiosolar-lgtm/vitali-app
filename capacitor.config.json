@@ -1,0 +1,15 @@
+{
+  "appId": "com.vitali.app",
+  "appName": "Vitali",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_icon_config_sample",
+      "iconColor": "#0F766E",
+      "sound": "alarma_tercera_edad.wav"
+    }
+  }
+}
