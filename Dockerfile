@@ -3,7 +3,9 @@ FROM node:24-alpine
 WORKDIR /app
 
 COPY package.json ./
-COPY server.js db.js ./
+RUN npm install --omit=dev --ignore-scripts
+
+COPY server.js db.js voice_brain.js ./
 COPY public ./public
 
 ENV PORT=3030

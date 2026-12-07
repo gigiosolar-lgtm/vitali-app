@@ -4,6 +4,41 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { createDatabase } = require('./db');
+const { NEURAL_VOICES, executeVoiceCommand } = require('./voice_brain');
+
+let MsEdgeTTS = null;
+let OUTPUT_FORMAT = null;
+try {
+  ({ MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts'));
+} catch {
+  MsEdgeTTS = null;
+}
+
+const TTS_CACHE = new Map();
+const TTS_CACHE_MAX = 60;
+
+async function synthesizeNeuralMp3(text, voiceId) {
+  if (!MsEdgeTTS) throw new Error('Neural TTS unavailable');
+  const cleanText = String(text || '').trim().slice(0, 420);
+  const validVoice = NEURAL_VOICES.some(v => v.id === voiceId) ? voiceId : 'es-MX-DaliaNeural';
+  const cacheKey = `${validVoice}::${cleanText}`;
+  if (TTS_CACHE.has(cacheKey)) return TTS_CACHE.get(cacheKey);
+
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata(validVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(cleanText);
+  const chunks = [];
+  for await (const chunk of audioStream) chunks.push(chunk);
+  const buf = Buffer.concat(chunks);
+  if (buf.length < 500) throw new Error('Empty neural audio');
+
+  if (TTS_CACHE.size >= TTS_CACHE_MAX) {
+    const firstKey = TTS_CACHE.keys().next().value;
+    TTS_CACHE.delete(firstKey);
+  }
+  TTS_CACHE.set(cacheKey, buf);
+  return buf;
+}
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -119,7 +154,38 @@ function createServer(options = {}) {
     // ---- API ROUTES ----
     try {
       if (req.method === 'GET' && pathname === '/api/health') {
-        return sendJson(res, 200, { ok: true, uptime: process.uptime(), languages: ['es', 'en'] });
+        return sendJson(res, 200, { ok: true, uptime: process.uptime(), languages: ['es', 'en'], neuralTts: Boolean(MsEdgeTTS) });
+      }
+
+      if (req.method === 'GET' && pathname === '/api/voices') {
+        return sendJson(res, 200, { voices: NEURAL_VOICES });
+      }
+
+      // Real human neural voice TTS ($0/month, multiple accents)
+      if (req.method === 'POST' && pathname === '/api/tts') {
+        const body = await parseBody(req);
+        const text = String(body.text || '').trim();
+        if (!text) return sendJson(res, 400, { error: 'Falta texto para hablar' });
+        const savedVoice = store.db.prepare("SELECT value FROM app_settings WHERE key = 'voice_id'").get();
+        const voiceId = body.voice_id || (savedVoice ? savedVoice.value : 'es-MX-DaliaNeural');
+        try {
+          const mp3 = await synthesizeNeuralMp3(text, voiceId);
+          res.writeHead(200, {
+            'Content-Type': 'audio/mpeg',
+            'Content-Length': mp3.length,
+            'Cache-Control': 'public, max-age=3600'
+          });
+          return res.end(mp3);
+        } catch (err) {
+          return sendJson(res, 503, { error: 'Fallback to device voice', detail: err.message });
+        }
+      }
+
+      // Real Alexa-style voice command executor (creates/updates/cancels tasks, shopping, events, calls)
+      if (req.method === 'POST' && pathname === '/api/voice-command') {
+        const body = await parseBody(req);
+        const result = await executeVoiceCommand(store, body.text, broadcast);
+        return sendJson(res, 200, result);
       }
 
       if (req.method === 'GET' && pathname === '/api/templates') {
@@ -588,6 +654,7 @@ function createServer(options = {}) {
         if (typeof body.language === 'string') stmt.run('language', body.language.trim());
         if (typeof body.usage_profile === 'string') stmt.run('usage_profile', body.usage_profile.trim());
         if (typeof body.notify_mode === 'string') stmt.run('notify_mode', body.notify_mode.trim());
+        if (typeof body.voice_id === 'string') stmt.run('voice_id', body.voice_id.trim());
         if (typeof body.emergency_country === 'string') stmt.run('emergency_country', body.emergency_country.trim());
         if (typeof body.emergency_number === 'string') stmt.run('emergency_number', body.emergency_number.trim());
         if (typeof body.police_number === 'string') stmt.run('police_number', body.police_number.trim());
@@ -633,10 +700,10 @@ function createServer(options = {}) {
         const body = await parseBody(req);
         const stmt = store.db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))");
         const allowed = [
-          'assistant_name', 'user_name', 'usage_profile', 'notify_mode', 'onboarding_completed',
-          'language', 'default_alarm_tone', 'telegram_bot_token', 'telegram_chat_id',
-          'whatsapp_primary_phone', 'emergency_country', 'emergency_number', 'police_number',
-          'fire_number', 'private_ambulance_name', 'private_ambulance_phone',
+          'assistant_name', 'user_name', 'usage_profile', 'notify_mode', 'voice_id', 'gemini_api_key',
+          'onboarding_completed', 'language', 'default_alarm_tone', 'telegram_bot_token',
+          'telegram_chat_id', 'whatsapp_primary_phone', 'emergency_country', 'emergency_number',
+          'police_number', 'fire_number', 'private_ambulance_name', 'private_ambulance_phone',
           'security_extra_name', 'security_extra_phone'
         ];
         for (const k of allowed) {

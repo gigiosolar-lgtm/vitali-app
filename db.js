@@ -441,6 +441,7 @@ function seedInitialData(db) {
   setSetting.run('user_name', '');
   setSetting.run('usage_profile', 'familia');
   setSetting.run('notify_mode', 'sonoro');
+  setSetting.run('voice_id', 'es-MX-DaliaNeural');
   setSetting.run('language', 'es');
   setSetting.run('onboarding_completed', '0');
   setSetting.run('default_alarm_tone', 'alarma');
