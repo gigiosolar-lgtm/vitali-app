@@ -499,6 +499,10 @@ html, body {
   }
 }
 
+#directCmdInput::placeholder {
+  color: rgba(255, 255, 255, 0.85);
+}
+
 .hidden {
   display: none !important;
 }

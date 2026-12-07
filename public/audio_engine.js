@@ -1,10 +1,12 @@
-// Motor Acústico Propio para Tercera Edad (390 Hz - 880 Hz) + Voz Nativa en Español ($0)
+// Motor Acústico Propio de Vitali: Voz Neuronal Humana Multi-Acento ($0) + Tonos 3ª Edad (390–880 Hz)
 window.ElenaAudio = (function () {
   let speechEnabled = true;
   let alarmLoopTimer = null;
   let activeCtx = null;
+  let currentAudio = null;
+  let activeBlobUrl = null;
+  let selectedVoiceId = localStorage.getItem('vitali_voice_id') || 'es-MX-DaliaNeural';
 
-  // Perfiles calibrados para presbiacusia (evitan tonos agudos > 2.5 kHz que se pierden con la edad)
   const TONES = {
     amable: {
       label: 'Campana Hogar Amable',
@@ -43,6 +45,81 @@ window.ElenaAudio = (function () {
       vol: 0.16
     }
   };
+
+  function setVoiceId(id) {
+    if (!id) return;
+    selectedVoiceId = id;
+    localStorage.setItem('vitali_voice_id', id);
+  }
+
+  function getVoiceId() {
+    return selectedVoiceId;
+  }
+
+  function stopSpeaking() {
+    try {
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+        currentAudio = null;
+      }
+      if (activeBlobUrl) {
+        URL.revokeObjectURL(activeBlobUrl);
+        activeBlobUrl = null;
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } catch (e) {}
+  }
+
+  function fallbackDeviceSpeak(text) {
+    if (!('speechSynthesis' in window) || !text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const targetLang = (window.ElenaI18n && window.ElenaI18n.getSpeechLang()) || 'es-ES';
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = targetLang;
+      utter.rate = 0.96;
+      utter.pitch = 1.0;
+      const voices = window.speechSynthesis.getVoices();
+      const short = targetLang.slice(0, 2).toLowerCase();
+      // Prefer premium/natural system voices if falling back
+      const best = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(short) && /natural|neural|google|paulina|monica|dalia|sabina/i.test(v.name))
+        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(short));
+      if (best) utter.voice = best;
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+
+  async function speak(text, overrideVoiceId = null) {
+    if (!speechEnabled || !text) return;
+    stopSpeaking();
+    const voiceToUse = overrideVoiceId || selectedVoiceId || 'es-MX-DaliaNeural';
+    try {
+      const resp = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice_id: voiceToUse })
+      });
+      if (!resp.ok) {
+        fallbackDeviceSpeak(text);
+        return;
+      }
+      const blob = await resp.blob();
+      activeBlobUrl = URL.createObjectURL(blob);
+      const audio = new Audio(activeBlobUrl);
+      currentAudio = audio;
+      audio.onended = () => {
+        if (activeBlobUrl) {
+          URL.revokeObjectURL(activeBlobUrl);
+          activeBlobUrl = null;
+        }
+        currentAudio = null;
+      };
+      await audio.play();
+    } catch (e) {
+      fallbackDeviceSpeak(text);
+    }
+  }
 
   function playTone(profile = 'amable', volumeMultiplier = 1.0) {
     try {
@@ -93,31 +170,15 @@ window.ElenaAudio = (function () {
     }
   }
 
-  function speak(text) {
-    if (!speechEnabled || !('speechSynthesis' in window) || !text) return;
-    try {
-      window.speechSynthesis.cancel();
-      const targetLang = (window.ElenaI18n && window.ElenaI18n.getSpeechLang()) || 'es-ES';
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = targetLang;
-      utter.rate = 0.93;
-      utter.pitch = 1.02;
-      const voices = window.speechSynthesis.getVoices();
-      const short = targetLang.slice(0, 2).toLowerCase();
-      const matchVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(short));
-      if (matchVoice) utter.voice = matchVoice;
-      window.speechSynthesis.speak(utter);
-    } catch (e) {}
-  }
-
   function listenOnce(onResult, onStateChange) {
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Rec) {
       if (onStateChange) onStateChange('unsupported');
       return false;
     }
+    stopSpeaking();
     const rec = new Rec();
-    rec.lang = (window.ElenaI18n && window.ElenaI18n.getSpeechLang()) || 'es-ES';
+    rec.lang = selectedVoiceId.startsWith('en-') ? 'en-US' : 'es-ES';
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     if (onStateChange) onStateChange('listening');
@@ -138,7 +199,7 @@ window.ElenaAudio = (function () {
 
   function setSpeechEnabled(val) {
     speechEnabled = Boolean(val);
-    if (!speechEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (!speechEnabled) stopSpeaking();
   }
 
   return {
@@ -147,6 +208,9 @@ window.ElenaAudio = (function () {
     startProgressiveAlarm,
     stopAlarm,
     speak,
+    stopSpeaking,
+    setVoiceId,
+    getVoiceId,
     listenOnce,
     setSpeechEnabled,
     isSpeechEnabled: () => speechEnabled

@@ -99,9 +99,11 @@ async function editContactLabel(id, name, phone) {
 
 async function saveSettings(e) {
   e.preventDefault();
+  const nextVoice = document.getElementById('sVoice').value;
   await api('/api/settings', 'POST', {
     assistant_name: document.getElementById('sName').value.trim(),
     language: document.getElementById('sLang').value,
+    voice_id: nextVoice,
     whatsapp_primary_phone: document.getElementById('sWa').value.trim(),
     emergency_country: document.getElementById('sEmCountry').value.trim(),
     emergency_number: document.getElementById('sEmNumber').value.trim(),
@@ -112,10 +114,24 @@ async function saveSettings(e) {
     security_extra_name: document.getElementById('sSecName').value.trim(),
     security_extra_phone: document.getElementById('sSecPhone').value.trim(),
     telegram_bot_token: document.getElementById('sTgToken').value.trim(),
-    telegram_chat_id: document.getElementById('sTgChat').value.trim()
+    telegram_chat_id: document.getElementById('sTgChat').value.trim(),
+    gemini_api_key: document.getElementById('sGemini').value.trim()
   });
+  if (window.ElenaAudio && window.ElenaAudio.setVoiceId) {
+    window.ElenaAudio.setVoiceId(nextVoice);
+  }
   alert('Configuración guardada.');
   await loadFamily();
+}
+
+function previewFamilyVoice() {
+  const voiceId = document.getElementById('sVoice').value;
+  const sample = voiceId.startsWith('en-')
+    ? 'Hello! I am Vitali, ready to help you with natural voice.'
+    : 'Hola, soy Vitali. Así suena tu voz natural elegida.';
+  if (window.ElenaAudio && window.ElenaAudio.speak) {
+    window.ElenaAudio.speak(sample, voiceId.startsWith('en-') ? 'en' : 'es', voiceId);
+  }
 }
 
 function applyEmergencyPreset(val) {
@@ -308,6 +324,18 @@ function renderFamily() {
           <option value="es" ${(s.language || 'es') === 'es' ? 'selected' : ''}>Idioma: Español (Activo)</option>
           <option value="en" ${s.language === 'en' ? 'selected' : ''}>Language: English (Ready)</option>
         </select>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <select id="sVoice" class="select" style="flex:1;">
+            <option value="es-MX-DaliaNeural" ${(s.voice_id || 'es-MX-DaliaNeural') === 'es-MX-DaliaNeural' ? 'selected' : ''}>Voz: Latino Neutro — Mujer cálida</option>
+            <option value="es-MX-JorgeNeural" ${s.voice_id === 'es-MX-JorgeNeural' ? 'selected' : ''}>Voz: Latino Neutro — Hombre sereno</option>
+            <option value="es-PA-MargaritaNeural" ${s.voice_id === 'es-PA-MargaritaNeural' ? 'selected' : ''}>Voz: Panamá — Mujer cercana</option>
+            <option value="es-CO-SalomeNeural" ${s.voice_id === 'es-CO-SalomeNeural' ? 'selected' : ''}>Voz: Colombia — Mujer dulce</option>
+            <option value="es-ES-ElviraNeural" ${s.voice_id === 'es-ES-ElviraNeural' ? 'selected' : ''}>Voz: España — Mujer clara</option>
+            <option value="es-AR-ElenaNeural" ${s.voice_id === 'es-AR-ElenaNeural' ? 'selected' : ''}>Voz: Argentina — Mujer amable</option>
+            <option value="en-US-JennyNeural" ${s.voice_id === 'en-US-JennyNeural' ? 'selected' : ''}>Voice: English (US) — Natural female</option>
+          </select>
+          <button type="button" class="btn-sm primary" onclick="previewFamilyVoice()">Probar voz</button>
+        </div>
         <input id="sWa" class="input" value="${s.whatsapp_primary_phone || ''}" placeholder="WhatsApp responsable (ej. 50760001122)" />
         <select class="select" onchange="applyEmergencyPreset(this.value)">
           <option value="">Elegir país de emergencia (preajuste rápido)...</option>
@@ -331,6 +359,7 @@ function renderFamily() {
         <input id="sSecPhone" class="input" value="${s.security_extra_phone || ''}" placeholder="Teléfono seguridad adicional" />
         <input id="sTgToken" class="input" value="${s.telegram_bot_token || ''}" placeholder="Opcional $0: Telegram Bot Token" />
         <input id="sTgChat" class="input" value="${s.telegram_chat_id || ''}" placeholder="Opcional $0: Telegram Chat ID" />
+        <input id="sGemini" class="input" value="${s.gemini_api_key || ''}" placeholder="Opcional $0: Gemini API Key (IA conversacional libre)" />
         <button type="submit" class="btn-sm primary" style="justify-self:start;">Guardar ajustes</button>
       </form>
     </section>

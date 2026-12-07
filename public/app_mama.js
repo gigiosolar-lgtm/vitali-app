@@ -56,6 +56,7 @@ function toggleLanguage() {
   applyStaticTranslations();
   const s = appState.settings || {};
   const userName = s.user_name ? ', ' + s.user_name : '';
+  if (s.voice_id && window.ElenaAudio) window.ElenaAudio.setVoiceId(s.voice_id);
   if (s.notify_mode) {
     notifyMode = s.notify_mode;
     const mb = document.getElementById('notifyModeBtn');
@@ -176,54 +177,47 @@ function handleTalkButton() {
   }
 }
 
+
+async function submitTypedCommand(e) {
+  e.preventDefault();
+  const inp = document.getElementById('directCmdInput');
+  if (!inp) return;
+  const val = inp.value.trim();
+  if (!val) return;
+  inp.value = '';
+  await processVoiceCommand(val);
+}
+
 async function processVoiceCommand(raw) {
   const text = String(raw || '').trim();
-  const lower = text.toLowerCase();
-
-  if (lower.includes('llamar') || lower.includes('call') || lower.includes('emergencia')) {
-    const contacts = (appState && appState.contacts) || [];
-    const match = contacts.find(c => {
-      const aliases = (c.voice_aliases || '').toLowerCase().split(',').map(s => s.trim());
-      return aliases.some(a => a && lower.includes(a)) || lower.includes(c.name.toLowerCase()) || lower.includes(c.role.toLowerCase());
-    });
-    if (match) {
-      await initiateDirectCall(match.name, match.phone);
-      return;
+  if (!text) return;
+  setVitaliSpeech('Entendido, procesando: "' + text + '"...', false);
+  try {
+    const res = await api('/api/voice-command', 'POST', { text });
+    if (res && res.spokenReply) {
+      setVitaliSpeech(res.spokenReply, notifyMode === 'sonoro');
     }
-    switchTab('llamar');
-    setVitaliSpeech(`Escuché "${text}". Toca cualquiera de tus botones de marcación rápida para llamar al instante.`, true);
-    return;
-  }
-
-  if (lower.includes('qué tengo') || lower.includes('que tengo') || lower.includes('agenda') || lower.includes('hoy')) {
-    switchTab('hoy');
-    readFullDay();
-    return;
-  }
-
-  if (lower.includes('súper') || lower.includes('super') || lower.includes('mercado') || lower.includes('compras')) {
-    switchTab('super');
-    const faltan = (appState.supermarket || []).filter(s => s.needed).map(s => s.name);
-    setVitaliSpeech(
-      faltan.length
-        ? `En tu lista de compras falta: ${faltan.join(', ')}.`
-        : 'Tienes todo completo en tu lista de compras.',
-      true
-    );
-    return;
-  }
-
-  if (lower.includes('amigas') || lower.includes('cumpleaños') || lower.includes('fiesta') || lower.includes('reunión') || lower.includes('reunion')) {
-    switchTab('grupos');
-    if (appState.events && appState.events.length > 0) {
-      readEventSummary(appState.events[0].id);
-    } else {
-      setVitaliSpeech('Aquí puedes crear una invitación para tus amigas o familia.', true);
+    if (res && res.uiTab) {
+      currentTab = res.uiTab;
+      ['hoy', 'llamar', 'super', 'grupos'].forEach(t => {
+        const el = document.getElementById('nav-' + t);
+        if (el) el.classList.toggle('active', t === currentTab);
+      });
     }
-    return;
+    await loadState();
+    if (res && res.action === 'call_contact' && res.contact && res.contact.phone) {
+      setTimeout(() => {
+        const clean = res.contact.phone.replace(/[^\d+]/g, '');
+        window.location.href = 'tel:' + clean;
+      }, 900);
+    } else if (res && res.action === 'message_contact' && res.contact) {
+      setTimeout(() => {
+        openQuickMessage(res.contact.name, res.contact.messaging_channel || 'whatsapp', res.contact.messaging_handle || '', res.contact.phone || '');
+      }, 900);
+    }
+  } catch (err) {
+    setVitaliSpeech('Hubo un problema de conexión al procesar tu orden. Intenta de nuevo.', notifyMode === 'sonoro');
   }
-
-  setVitaliSpeech(`Te escuché decir: "${text}". Puedes decir "Llamar a hijo", "Llamar al médico", "¿Qué tengo hoy?" o "Lista de compras".`, true);
 }
 
 // Optimistic zero-latency task response
@@ -376,6 +370,7 @@ let onboardingDraft = {
   language: 'es',
   usage_profile: 'familia',
   notify_mode: 'sonoro',
+  voice_id: 'es-MX-DaliaNeural',
   emergency_country: 'Panamá / EE.UU.',
   emergency_number: '911',
   police_number: '104',
@@ -387,12 +382,161 @@ let onboardingDraft = {
 let showAddContactForm = false;
 let showAmbulanceForm = false;
 
+
+const VOICE_OPTIONS = [
+  { id: 'es-MX-DaliaNeural', label: 'Latino Neutro — Mujer cálida (Recomendada)' },
+  { id: 'es-MX-JorgeNeural', label: 'Latino Neutro — Hombre amable' },
+  { id: 'es-PA-MargaritaNeural', label: 'Panamá — Mujer natural' },
+  { id: 'es-CO-SalomeNeural', label: 'Colombia — Mujer suave' },
+  { id: 'es-ES-ElviraNeural', label: 'España — Mujer natural' },
+  { id: 'es-AR-ElenaNeural', label: 'Argentina — Mujer cálida' },
+  { id: 'en-US-JennyNeural', label: 'English US — Warm female' }
+];
+
+const TUTORIAL_SCENES = [
+  {
+    title: '1. Háblale a Vitali como a una amiga',
+    body: 'Toca "Hablar" o escribe abajo cualquier orden natural: "Recuérdame comprar gas el viernes a las 9", "Ponme la pastilla todos los días a las 8" o "Cancela la cita". Vitali lo ejecuta sola.',
+    narration: 'Toca el botón Hablar y pídele lo que necesites, como comprar gas el viernes o tomar tu pastilla cada mañana. Vitali lo agenda y lo ejecuta por ti.'
+  },
+  {
+    title: '2. Confirmación Activa (Nunca olvidas nada)',
+    body: 'Vitali avisa antes y el día clave. Si respondes No, te ofrece Reagendar fecha, Cancelar el evento o pedir ayuda. Si no contestas, suena una alarma suave y avisa en secreto a tu familia.',
+    narration: 'Vitali siempre confirma contigo. Si respondes que no, puedes reagendar o cancelar al instante, y si no atiendes una alarma importante, avisa en silencio a tu familia.'
+  },
+  {
+    title: '3. Emergencias por País y Contactos 1-Toque',
+    body: 'En Llamar tienes 911 o 112 según tu país, Policía, Bomberos, Ambulancia Privada y tus contactos rápidos para llamar o abrir WhatsApp, Telegram o WeChat con un toque.',
+    narration: 'En la pestaña Llamar tienes los números de emergencia de tu país, ambulancia privada y tus contactos favoritos para llamar o escribir por WhatsApp, Telegram o WeChat.'
+  },
+  {
+    title: '4. Dicta tu lista de Compras sin escribir',
+    body: 'En Compras solo di "Agrega leche, pan y café a compras" o toca Dictar por voz. En el supermercado vas tocando lo que ya metiste al carrito o la envías por WhatsApp.',
+    narration: 'En Compras puedes dictar todos tus productos con la voz sin escribir nada, ir marcándolos en el supermercado o enviar la lista por WhatsApp.'
+  },
+  {
+    title: '5. Grupos limpios sin el ruido de chats',
+    body: 'Organiza familia, amigas, vecinos, escuela o clientes. Envía invitaciones por WhatsApp sin que descarguen nada y toca cada nombre para escuchar sus respuestas en voz alta.',
+    narration: 'En Grupos organizas reuniones con familia, amigas o vecinos. Tus invitados responden desde WhatsApp sin bajar nada y Vitali te lee cada respuesta en voz alta.'
+  }
+];
+let tutorialIdx = 0;
+let tutorialTimer = null;
+
+function openVoiceSettings() {
+  const ov = document.getElementById('voiceOverlay');
+  const box = document.getElementById('voiceBox');
+  if (!ov || !box) return;
+  const curVoice = (appState && appState.settings && appState.settings.voice_id) || window.ElenaAudio.getVoiceId();
+  ov.classList.add('open');
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div class="badge badge-primary">VOZ HUMANA Y MODO</div>
+      <button class="btn-sm" onclick="closeVoiceSettings()">Cerrar</button>
+    </div>
+    <h2 class="card-title" style="margin-top:0; font-size:20px;">Elige la voz de Vitali</h2>
+    <p style="margin:0 0 10px; font-size:13px; color:var(--muted);">Cada persona puede escoger el acento que le resulte más cómodo y cercano:</p>
+    <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+      ${VOICE_OPTIONS.map(v => `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 12px; border-radius:14px; border:2px solid ${curVoice === v.id ? 'var(--primary)' : 'var(--border)'}; background:${curVoice === v.id ? 'var(--primary-soft)' : 'var(--surface)'};">
+          <button type="button" onclick="chooseVoice('${v.id}')" style="background:none; border:none; text-align:left; font:inherit; font-size:14px; font-weight:700; cursor:pointer; flex:1;">${v.label}</button>
+          <button type="button" class="btn-sm primary" onclick="previewVoice('${v.id}')">Probar</button>
+        </div>
+      `).join('')}
+    </div>
+    <div style="padding-top:10px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="font-size:14px; font-weight:700;">Modo: ${notifyMode === 'sonoro' ? '🔊 Sonoro (Voz)' : '💬 Burbuja silenciosa'}</span>
+      <button class="btn-sm" onclick="toggleNotifyMode(); openVoiceSettings();">Cambiar modo</button>
+    </div>
+  `;
+}
+
+function closeVoiceSettings() {
+  const ov = document.getElementById('voiceOverlay');
+  if (ov) ov.classList.remove('open');
+}
+
+async function chooseVoice(voiceId) {
+  window.ElenaAudio.setVoiceId(voiceId);
+  await api('/api/settings', 'POST', { voice_id: voiceId });
+  await loadState();
+  openVoiceSettings();
+  window.ElenaAudio.speak('Hola, así suena mi nueva voz en Vitali. ¿En qué te ayudo hoy?', voiceId);
+}
+
+function previewVoice(voiceId) {
+  window.ElenaAudio.speak('Hola, soy Vitali. Estoy lista para ayudarte con tus pendientes, compras y familia.', voiceId);
+}
+
+function renderQuickGuide() {
+  const box = document.getElementById('guideBox');
+  if (!box) return;
+  const sc = TUTORIAL_SCENES[tutorialIdx];
+  const pct = Math.round(((tutorialIdx + 1) / TUTORIAL_SCENES.length) * 100);
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+      <div class="badge badge-primary">VIDEO TUTORIAL · ESCENA ${tutorialIdx + 1} / ${TUTORIAL_SCENES.length}</div>
+      <button class="btn-sm" onclick="closeQuickGuide()">Cerrar</button>
+    </div>
+    <h2 class="card-title" style="margin:0 0 8px; font-size:20px;">${sc.title}</h2>
+    <div style="padding:14px; border-radius:16px; background:var(--surface-soft); font-size:15px; line-height:1.45; margin-bottom:12px;">
+      ${sc.body}
+    </div>
+    <div style="width:100%; height:6px; border-radius:99px; background:var(--surface-soft); overflow:hidden; margin-bottom:12px;">
+      <div style="height:100%; width:${pct}%; background:var(--primary); transition:width 0.3s;"></div>
+    </div>
+    <div class="btn-grid-2" style="margin-bottom:10px;">
+      <button class="btn-giant btn-primary" style="min-height:48px; font-size:15px;" onclick="toggleTutorialPlay()">
+        ${tutorialTimer ? '⏸ Pausar tutorial' : '▶ Reproducir con voz'}
+      </button>
+      <button class="btn-giant btn-no" style="min-height:48px; font-size:15px;" onclick="nextTutorialScene()">Siguiente escena →</button>
+    </div>
+    <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
+      ${TUTORIAL_SCENES.map((_, i) => `
+        <button class="btn-sm ${i === tutorialIdx ? 'primary' : ''}" onclick="jumpTutorialScene(${i})">${i + 1}</button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function toggleTutorialPlay() {
+  if (tutorialTimer) {
+    clearInterval(tutorialTimer);
+    tutorialTimer = null;
+    window.ElenaAudio.stopSpeaking();
+    renderQuickGuide();
+    return;
+  }
+  window.ElenaAudio.speak(TUTORIAL_SCENES[tutorialIdx].narration);
+  tutorialTimer = setInterval(() => {
+    tutorialIdx = (tutorialIdx + 1) % TUTORIAL_SCENES.length;
+    renderQuickGuide();
+    window.ElenaAudio.speak(TUTORIAL_SCENES[tutorialIdx].narration);
+  }, 8500);
+  renderQuickGuide();
+}
+
+function nextTutorialScene() {
+  tutorialIdx = (tutorialIdx + 1) % TUTORIAL_SCENES.length;
+  renderQuickGuide();
+  window.ElenaAudio.speak(TUTORIAL_SCENES[tutorialIdx].narration);
+}
+
+function jumpTutorialScene(i) {
+  tutorialIdx = i;
+  renderQuickGuide();
+  window.ElenaAudio.speak(TUTORIAL_SCENES[tutorialIdx].narration);
+}
+
 function openQuickGuide() {
   const el = document.getElementById('guideOverlay');
   if (el) el.classList.add('open');
+  renderQuickGuide();
 }
 
 function closeQuickGuide() {
+  if (tutorialTimer) { clearInterval(tutorialTimer); tutorialTimer = null; }
+  window.ElenaAudio.stopSpeaking();
   const el = document.getElementById('guideOverlay');
   if (el) el.classList.remove('open');
 }
@@ -427,6 +571,8 @@ function nextOnboardingStep(step) {
     const lEl = document.getElementById('obLang');
     if (nEl) onboardingDraft.user_name = nEl.value.trim();
     if (lEl) onboardingDraft.language = lEl.value;
+    const vEl = document.getElementById('obVoice');
+    if (vEl) onboardingDraft.voice_id = vEl.value;
   }
   onboardingStep = step;
   renderOnboarding();
@@ -446,6 +592,7 @@ async function finishOnboarding(skipContact = false) {
     language: onboardingDraft.language,
     usage_profile: onboardingDraft.usage_profile,
     notify_mode: onboardingDraft.notify_mode,
+    voice_id: onboardingDraft.voice_id,
     emergency_country: onboardingDraft.emergency_country,
     emergency_number: onboardingDraft.emergency_number,
     police_number: onboardingDraft.police_number,
@@ -506,6 +653,15 @@ function renderOnboarding() {
               <option value="ar" ${onboardingDraft.emergency_country === 'Argentina' ? 'selected' : ''}>Argentina (911 / 101)</option>
               <option value="uk" ${onboardingDraft.emergency_number === '999' ? 'selected' : ''}>Reino Unido (999)</option>
             </select>
+          </div>
+        </div>
+        <div>
+          <label style="font-size:13px; font-weight:700; display:block; margin-bottom:4px;">Voz de Vitali (Elige tu acento preferido)</label>
+          <div style="display:flex; gap:6px;">
+            <select id="obVoice" class="select" onchange="onboardingDraft.voice_id=this.value; window.ElenaAudio.setVoiceId(this.value);">
+              ${VOICE_OPTIONS.map(v => `<option value="${v.id}" ${onboardingDraft.voice_id === v.id ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </select>
+            <button type="button" class="btn-sm primary" onclick="previewVoice(document.getElementById('obVoice').value)">🔊</button>
           </div>
         </div>
         <button class="btn-giant btn-primary" style="margin-top:6px; min-height:52px;" onclick="nextOnboardingStep(2)">Continuar →</button>

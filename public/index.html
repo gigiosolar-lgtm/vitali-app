@@ -26,8 +26,8 @@
           </div>
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
-          <button id="guideBtn" class="icon-pill" onclick="openQuickGuide()" title="Guía rápida interactiva">?</button>
-          <button id="notifyModeBtn" class="icon-pill" onclick="toggleNotifyMode()" title="Cambiar entre Burbuja visual y Modo Sonoro">🔊</button>
+          <button id="guideBtn" class="icon-pill" onclick="openQuickGuide()" title="Video tutorial y guía rápida">?</button>
+          <button id="notifyModeBtn" class="icon-pill" onclick="openVoiceSettings()" title="Elegir acento de voz y modo sonoro/burbuja">🔊</button>
           <button id="langToggleBtn" class="icon-pill" onclick="toggleLanguage()" title="Cambiar idioma (ES / EN)">ES</button>
           <a href="/familia" id="familyLinkBtn" class="icon-pill" title="Panel para hijos y responsables">Familia</a>
         </div>
@@ -53,6 +53,12 @@
           <span id="btnListenDayLabel">Escuchar mi día</span>
         </button>
       </div>
+
+      <!-- Direct Command Input (Type or Dictate real orders like Alexa) -->
+      <form onsubmit="submitTypedCommand(event)" style="margin-top:10px; display:flex; gap:6px;">
+        <input id="directCmdInput" placeholder="Pídele algo: 'Recuérdame gas el viernes a las 9'..." style="flex:1; min-width:0; padding:10px 12px; border-radius:14px; border:1px solid rgba(255,255,255,0.32); background:rgba(255,255,255,0.16); color:#fff; font-size:14px;" />
+        <button type="submit" style="padding:10px 14px; border-radius:14px; border:none; background:#F59E0B; color:#1F2421; font-weight:800; font-size:14px; cursor:pointer;">Pedir</button>
+      </form>
     </header>
 
     <!-- Main Dynamic Content -->
@@ -104,30 +110,14 @@
     </div>
   </div>
 
-  <!-- Quick Visual Interactive Guide Modal -->
-  <div id="guideOverlay" class="alarm-overlay" style="background:rgba(17,94,89,0.92);" role="dialog" aria-modal="true">
-    <div class="alarm-box" style="text-align:left; max-height:86vh; overflow-y:auto;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-        <div class="badge badge-primary">GUÍA RÁPIDA EN 30 SEGUNDOS</div>
-        <button class="btn-sm" onclick="closeQuickGuide()">Cerrar</button>
-      </div>
-      <h2 class="card-title" style="margin-top:0; font-size:21px;">Cómo usar Vitali en 4 pasos</h2>
-      <div style="display:flex; flex-direction:column; gap:10px; font-size:14px; color:var(--text);">
-        <div style="padding:11px 12px; border-radius:14px; background:var(--surface-soft);">
-          <strong>1. Hoy / Semana / Mes:</strong> Crea cualquier recordatorio (o elige una plantilla). Vitali exige confirmación activa (<em>Sí / No</em>) y si dices <em>No</em> te ofrece reagendar, cancelar o pedir apoyo.
-        </div>
-        <div style="padding:11px 12px; border-radius:14px; background:var(--surface-soft);">
-          <strong>2. Llamar y Emergencias:</strong> Botones directos a emergencias de tu país (911/112/123, Policía, Bomberos, Ambulancia privada) y tus contactos rápidos para llamar o escribir por WhatsApp, Telegram o WeChat.
-        </div>
-        <div style="padding:11px 12px; border-radius:14px; background:var(--surface-soft);">
-          <strong>3. Compras por voz:</strong> Toca <em>"Dictar productos por voz"</em> para armar tu lista sin escribir, ve marcando lo que compras o envíala por WhatsApp.
-        </div>
-        <div style="padding:11px 12px; border-radius:14px; background:var(--surface-soft);">
-          <strong>4. Grupos limpios:</strong> Organiza familia, amigas, vecinos, escuela o clientes. Invita por WhatsApp sin que bajen nada y toca cada nombre para escuchar su respuesta en voz alta.
-        </div>
-      </div>
-      <button class="btn-giant btn-primary" style="width:100%; margin-top:14px; min-height:50px;" onclick="closeQuickGuide()">¡Entendido, empezar!</button>
-    </div>
+  <!-- Quick Visual Interactive Video Guide Modal -->
+  <div id="guideOverlay" class="alarm-overlay" style="background:rgba(17,94,89,0.94);" role="dialog" aria-modal="true">
+    <div id="guideBox" class="alarm-box" style="text-align:left; max-height:90vh; overflow-y:auto;"></div>
+  </div>
+
+  <!-- Voice Accent & Notify Mode Picker Modal -->
+  <div id="voiceOverlay" class="alarm-overlay" style="background:rgba(17,94,89,0.92);" role="dialog" aria-modal="true">
+    <div id="voiceBox" class="alarm-box" style="text-align:left; max-height:88vh; overflow-y:auto;"></div>
   </div>
 
   <!-- Clean 3-Step First-Time Onboarding Overlay -->
