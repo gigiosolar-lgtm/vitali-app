@@ -54,6 +54,24 @@ function toggleLanguage() {
   const next = window.ElenaI18n.getLang() === 'es' ? 'en' : 'es';
   window.ElenaI18n.setLang(next);
   applyStaticTranslations();
+  const s = appState.settings || {};
+  const userName = s.user_name ? ', ' + s.user_name : '';
+  if (s.notify_mode) {
+    notifyMode = s.notify_mode;
+    const mb = document.getElementById('notifyModeBtn');
+    if (mb) mb.textContent = notifyMode === 'sonoro' ? '🔊' : '💬';
+  }
+  const skipOb = new URLSearchParams(window.location.search).get('skipob') === '1';
+  if (s.onboarding_completed === '0' && !skipOb) {
+    renderOnboarding();
+  } else {
+    const ov = document.getElementById('onboardingOverlay');
+    if (ov) ov.classList.remove('open');
+    const speechEl = document.getElementById('elenaSpeech');
+    if (speechEl && speechEl.textContent.includes('¡Buenos días!') && userName) {
+      speechEl.textContent = '¡Hola' + userName + '! Todo listo y organizado en tu espacio personal de Vitali.';
+    }
+  }
   setVitaliSpeech(tr('greeting'), true);
   render();
 }
@@ -73,6 +91,25 @@ async function loadState() {
   const name = (appState.settings && appState.settings.assistant_name) || 'Vitali';
   document.getElementById('assistantName').textContent = name;
   applyStaticTranslations();
+
+  const s = appState.settings || {};
+  const userName = s.user_name ? ', ' + s.user_name : '';
+  if (s.notify_mode) {
+    notifyMode = s.notify_mode;
+    const mb = document.getElementById('notifyModeBtn');
+    if (mb) mb.textContent = notifyMode === 'sonoro' ? '🔊' : '💬';
+  }
+  const skipOb = new URLSearchParams(window.location.search).get('skipob') === '1';
+  if (s.onboarding_completed === '0' && !skipOb) {
+    renderOnboarding();
+  } else {
+    const ov = document.getElementById('onboardingOverlay');
+    if (ov) ov.classList.remove('open');
+    const speechEl = document.getElementById('elenaSpeech');
+    if (speechEl && speechEl.textContent.includes('¡Buenos días!') && userName) {
+      speechEl.textContent = '¡Hola' + userName + '! Todo listo y organizado en tu espacio personal de Vitali.';
+    }
+  }
 
   const alarmTask = appState.tasks.find(t => t.status === 'alarma_activa');
   if (alarmTask && (!activeAlarmTask || activeAlarmTask.id !== alarmTask.id)) {
@@ -330,6 +367,229 @@ function renderCalendarViewBar() {
       <button class="btn-sm primary" onclick="openNewReminderPanel('otro')">${tr('newReminderBtn')}</button>
     </div>
   `;
+}
+
+
+let onboardingStep = 1;
+let onboardingDraft = {
+  user_name: '',
+  language: 'es',
+  usage_profile: 'familia',
+  notify_mode: 'sonoro',
+  emergency_country: 'Panamá / EE.UU.',
+  emergency_number: '911',
+  police_number: '104',
+  fire_number: '103',
+  contact_name: '',
+  contact_phone: '',
+  contact_channel: 'whatsapp'
+};
+let showAddContactForm = false;
+let showAmbulanceForm = false;
+
+function openQuickGuide() {
+  const el = document.getElementById('guideOverlay');
+  if (el) el.classList.add('open');
+}
+
+function closeQuickGuide() {
+  const el = document.getElementById('guideOverlay');
+  if (el) el.classList.remove('open');
+}
+
+function setOnboardingCountry(val) {
+  const map = {
+    pa: ['Panamá / EE.UU.', '911', '104', '103'],
+    es: ['España / Unión Europea', '112', '091', '080'],
+    co: ['Colombia', '123', '112', '119'],
+    mx: ['México', '911', '911', '911'],
+    ar: ['Argentina', '911', '101', '100'],
+    uk: ['Reino Unido', '999', '999', '999']
+  };
+  const pick = map[val];
+  if (!pick) return;
+  onboardingDraft.emergency_country = pick[0];
+  onboardingDraft.emergency_number = pick[1];
+  onboardingDraft.police_number = pick[2];
+  onboardingDraft.fire_number = pick[3];
+  renderOnboarding();
+}
+
+function selectUsageProfile(profile, mode) {
+  onboardingDraft.usage_profile = profile;
+  onboardingDraft.notify_mode = mode;
+  renderOnboarding();
+}
+
+function nextOnboardingStep(step) {
+  if (onboardingStep === 1) {
+    const nEl = document.getElementById('obName');
+    const lEl = document.getElementById('obLang');
+    if (nEl) onboardingDraft.user_name = nEl.value.trim();
+    if (lEl) onboardingDraft.language = lEl.value;
+  }
+  onboardingStep = step;
+  renderOnboarding();
+}
+
+async function finishOnboarding(skipContact = false) {
+  if (!skipContact) {
+    const cn = document.getElementById('obContactName');
+    const cp = document.getElementById('obContactPhone');
+    const cc = document.getElementById('obContactChannel');
+    if (cn) onboardingDraft.contact_name = cn.value.trim();
+    if (cp) onboardingDraft.contact_phone = cp.value.trim();
+    if (cc) onboardingDraft.contact_channel = cc.value;
+  }
+  const payload = {
+    user_name: onboardingDraft.user_name,
+    language: onboardingDraft.language,
+    usage_profile: onboardingDraft.usage_profile,
+    notify_mode: onboardingDraft.notify_mode,
+    emergency_country: onboardingDraft.emergency_country,
+    emergency_number: onboardingDraft.emergency_number,
+    police_number: onboardingDraft.police_number,
+    fire_number: onboardingDraft.fire_number,
+    first_contact: (!skipContact && onboardingDraft.contact_name && onboardingDraft.contact_phone)
+      ? { name: onboardingDraft.contact_name, phone: onboardingDraft.contact_phone, channel: onboardingDraft.contact_channel }
+      : null
+  };
+  await api('/api/onboarding', 'POST', payload);
+  if (window.ElenaI18n) window.ElenaI18n.setLang(onboardingDraft.language || 'es');
+  notifyMode = onboardingDraft.notify_mode || 'sonoro';
+  localStorage.setItem('vitali_notify_mode', notifyMode);
+  const ov = document.getElementById('onboardingOverlay');
+  if (ov) ov.classList.remove('open');
+  await loadState();
+  const hiName = onboardingDraft.user_name ? ', ' + onboardingDraft.user_name : '';
+  setVitaliSpeech('¡Bienvenido a Vitali' + hiName + '! Tu espacio está completamente limpio y listo para ti.', notifyMode === 'sonoro');
+}
+
+function renderOnboarding() {
+  const ov = document.getElementById('onboardingOverlay');
+  const card = document.getElementById('onboardingCard');
+  if (!ov || !card) return;
+  ov.classList.add('open');
+
+  if (onboardingStep === 1) {
+    card.innerHTML = `
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+        <img src="/icon-192.png" alt="Vitali" style="width:52px; height:52px; border-radius:14px;" />
+        <div>
+          <div class="badge badge-primary">Paso 1 de 3 · Bienvenida</div>
+          <h2 class="card-title" style="margin:4px 0 0; font-size:21px;">¡Hola! Bienvenido a Vitali</h2>
+        </div>
+      </div>
+      <p style="margin:0 0 12px; font-size:14px; color:var(--muted);">
+        Tu espacio arranca <strong>100% limpio y personal</strong>. Personalicemos tu experiencia en 30 segundos:
+      </p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <div>
+          <label style="font-size:13px; font-weight:700; display:block; margin-bottom:4px;">¿Cómo te gustaría que te llame Vitali?</label>
+          <input id="obName" class="input" value="${onboardingDraft.user_name}" placeholder="Ej. Ana, Roberto, Mamá..." />
+        </div>
+        <div class="btn-grid-2">
+          <div>
+            <label style="font-size:13px; font-weight:700; display:block; margin-bottom:4px;">Idioma</label>
+            <select id="obLang" class="select">
+              <option value="es" ${onboardingDraft.language === 'es' ? 'selected' : ''}>Español</option>
+              <option value="en" ${onboardingDraft.language === 'en' ? 'selected' : ''}>English</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:13px; font-weight:700; display:block; margin-bottom:4px;">Tu país (Emergencias)</label>
+            <select class="select" onchange="setOnboardingCountry(this.value)">
+              <option value="pa" ${onboardingDraft.emergency_number === '911' && onboardingDraft.police_number === '104' ? 'selected' : ''}>Panamá (911 / 104 / 103)</option>
+              <option value="mx" ${onboardingDraft.emergency_country === 'México' ? 'selected' : ''}>México / EE.UU. (911)</option>
+              <option value="es" ${onboardingDraft.emergency_number === '112' ? 'selected' : ''}>España / UE (112)</option>
+              <option value="co" ${onboardingDraft.emergency_number === '123' ? 'selected' : ''}>Colombia (123)</option>
+              <option value="ar" ${onboardingDraft.emergency_country === 'Argentina' ? 'selected' : ''}>Argentina (911 / 101)</option>
+              <option value="uk" ${onboardingDraft.emergency_number === '999' ? 'selected' : ''}>Reino Unido (999)</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn-giant btn-primary" style="margin-top:6px; min-height:52px;" onclick="nextOnboardingStep(2)">Continuar →</button>
+      </div>
+    `;
+  } else if (onboardingStep === 2) {
+    const profiles = [
+      { id: 'familia', mode: 'sonoro', title: 'Familia y Tercera Edad', desc: 'Voz hablada cálida, botones grandes y tonos calibrados.' },
+      { id: 'personal', mode: 'burbuja', title: 'Organización Personal / Hogar / Auto', desc: 'Burbujas visuales sin sonido, compras, taller y viajes.' },
+      { id: 'profesional', mode: 'burbuja', title: 'Médico / Profesional / Consultorio', desc: 'Agenda de clientes/pacientes y avisos organizados.' },
+      { id: 'comunidad', mode: 'burbuja', title: 'Grupos, Escuela, Vecinos o Deporte', desc: 'Reuniones con confirmación rápida por WhatsApp.' }
+    ];
+    card.innerHTML = `
+      <div class="badge badge-primary">Paso 2 de 3 · Tu estilo</div>
+      <h2 class="card-title" style="margin:6px 0 6px; font-size:20px;">¿Cómo vas a usar Vitali?</h2>
+      <p style="margin:0 0 12px; font-size:13px; color:var(--muted);">Puedes cambiar esto o combinar usos en cualquier momento.</p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${profiles.map(pr => `
+          <button type="button" onclick="selectUsageProfile('${pr.id}', '${pr.mode}')" style="text-align:left; padding:12px 14px; border-radius:16px; border:2px solid ${onboardingDraft.usage_profile === pr.id ? 'var(--primary)' : 'var(--border)'}; background:${onboardingDraft.usage_profile === pr.id ? 'var(--primary-soft)' : 'var(--surface)'}; cursor:pointer;">
+            <div style="font-size:15px; font-weight:800; color:var(--text);">${pr.title}</div>
+            <div style="font-size:13px; color:var(--muted);">${pr.desc}</div>
+          </button>
+        `).join('')}
+      </div>
+      <div class="btn-grid-2" style="margin-top:12px;">
+        <button class="btn-giant btn-no" style="min-height:48px; font-size:15px;" onclick="nextOnboardingStep(1)">← Atrás</button>
+        <button class="btn-giant btn-primary" style="min-height:48px; font-size:15px;" onclick="nextOnboardingStep(3)">Continuar →</button>
+      </div>
+    `;
+  } else {
+    card.innerHTML = `
+      <div class="badge badge-primary">Paso 3 de 3 · Opcional</div>
+      <h2 class="card-title" style="margin:6px 0 6px; font-size:20px;">Tu primer contacto de confianza</h2>
+      <p style="margin:0 0 12px; font-size:13px; color:var(--muted);">
+        Agrega a la persona más importante para llamadas o mensajes en 1 toque (o omítelo y hazlo luego).
+      </p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <input id="obContactName" class="input" value="${onboardingDraft.contact_name}" placeholder="Etiqueta amigable (ej. Mi Hijo, Mi Esposa, Mi Médico)" />
+        <input id="obContactPhone" class="input" value="${onboardingDraft.contact_phone}" placeholder="Número de teléfono (con código de país)" />
+        <select id="obContactChannel" class="select">
+          <option value="whatsapp">Chat favorito: WhatsApp</option>
+          <option value="telegram">Chat favorito: Telegram</option>
+          <option value="wechat">Chat favorito: WeChat</option>
+          <option value="sms">Chat favorito: SMS</option>
+        </select>
+        <button class="btn-giant btn-yes" style="min-height:52px;" onclick="finishOnboarding(false)">Empezar a usar Vitali</button>
+        <button class="link-btn" style="color:var(--muted); text-align:center;" onclick="finishOnboarding(true)">Omitir por ahora y entrar limpio →</button>
+      </div>
+    `;
+  }
+}
+
+async function addContactInline(e) {
+  e.preventDefault();
+  const name = document.getElementById('inCName').value.trim();
+  const phone = document.getElementById('inCPhone').value.trim();
+  const channel = document.getElementById('inCChan').value;
+  if (!name || !phone) return;
+  await api('/api/contacts', 'POST', {
+    name,
+    role: name,
+    voice_aliases: name.toLowerCase(),
+    phone,
+    messaging_channel: channel,
+    messaging_handle: phone.replace(/[^\d]/g, ''),
+    is_provider: false
+  });
+  showAddContactForm = false;
+  setVitaliSpeech('Listo, agregué "' + name + '" a tus contactos rápidos.', notifyMode === 'sonoro');
+  await loadState();
+}
+
+async function saveAmbulanceInline(e) {
+  e.preventDefault();
+  const name = document.getElementById('inAmbName').value.trim();
+  const phone = document.getElementById('inAmbPhone').value.trim();
+  if (!name || !phone) return;
+  await api('/api/settings', 'POST', {
+    private_ambulance_name: name,
+    private_ambulance_phone: phone
+  });
+  showAmbulanceForm = false;
+  setVitaliSpeech('Ambulancia privada guardada en tu botón de emergencia.', notifyMode === 'sonoro');
+  await loadState();
 }
 
 function openNewReminderPanel(tplKey = 'otro') {
@@ -608,20 +868,21 @@ function render() {
     const quickContacts = appState.contacts.filter(c => !c.is_provider).slice(0, 4);
 
     main.innerHTML = `
-      <!-- Quick Autonomous 1-Tap Dial Bar -->
-      <section style="display:flex; flex-direction:column; gap:8px;">
-        <div class="section-heading">
-          <h2 style="font-size:15px; color:var(--muted);">Llamada rápida (1 toque)</h2>
-          <button class="link-btn" style="color:var(--primary); text-decoration:none;" onclick="switchTab('llamar')">Ver todos</button>
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          ${quickContacts.map(c => `
-            <a href="tel:${c.phone.replace(/[^\d+]/g, '')}" onclick="initiateDirectCall('${c.name}', '${c.phone}')" class="btn-sm primary" style="justify-content:center; padding:12px 10px; font-size:14px; border-radius:16px; text-align:center;">
-              📞 ${c.name.split('(')[0].trim()}
-            </a>
-          `).join('')}
-        </div>
-      </section>
+      ${quickContacts.length > 0 ? `
+        <section style="display:flex; flex-direction:column; gap:8px;">
+          <div class="section-heading">
+            <h2 style="font-size:15px; color:var(--muted);">Llamada rápida (1 toque)</h2>
+            <button class="link-btn" style="color:var(--primary); text-decoration:none;" onclick="switchTab('llamar')">Ver todos</button>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            ${quickContacts.map(c => `
+              <a href="tel:${c.phone.replace(/[^\d+]/g, '')}" onclick="initiateDirectCall('${c.name}', '${c.phone}')" class="btn-sm primary" style="justify-content:center; padding:12px 10px; font-size:14px; border-radius:16px; text-align:center;">
+                📞 ${c.name.split('(')[0].trim()}
+              </a>
+            `).join('')}
+          </div>
+        </section>
+      ` : ''}
 
       ${renderCalendarViewBar()}
       ${calView === 'semana' ? `
@@ -659,6 +920,19 @@ function render() {
       </div>
 
       ${showNewTaskForm ? renderNewReminderForm() : ''}
+
+      ${pendingTasks.length === 0 && !showNewTaskForm ? `
+        <article class="card card-highlight" style="text-align:center; padding:22px 16px;">
+          <h3 class="card-title" style="margin-top:0;">Tu agenda está limpia y lista</h3>
+          <p style="font-size:15px; color:var(--muted); margin:6px 0 16px;">
+            Crea tu primer recordatorio en segundos — puede ser de salud, hogar, compras, auto, citas, viajes o cualquier pendiente.
+          </p>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <button class="btn-giant btn-primary" onclick="openNewReminderPanel('otro')">+ Crear mi primer recordatorio</button>
+            <button class="btn-sm" style="justify-content:center; padding:11px;" onclick="openQuickGuide()">? Ver guía rápida de 30 segundos</button>
+          </div>
+        </article>
+      ` : ''}
 
       ${pendingTasks.map(t => {
         const isPre = t.status === 'pre_aviso' || t.status === 'refuerzo';
@@ -784,10 +1058,39 @@ function render() {
 
       <div class="section-heading">
         <h2>${tr('callTitle')}</h2>
+        <button class="btn-sm primary" onclick="showAddContactForm=!showAddContactForm; render()">+ Agregar</button>
       </div>
-      <p style="margin:0 2px; font-size:14px; color:var(--muted);">
-        Llama directo o envía mensaje rápido por <strong>WhatsApp, Telegram, WeChat o SMS</strong> con 1 toque.
-      </p>
+      ${!ambPhone ? `
+        <button class="btn-sm" style="justify-content:center; padding:10px;" onclick="showAmbulanceForm=!showAmbulanceForm; render()">🚑 + Agregar ambulancia privada contratada (opcional)</button>
+      ` : ''}
+      ${showAmbulanceForm ? `
+        <form class="card" onsubmit="saveAmbulanceInline(event)" style="display:flex; flex-direction:column; gap:8px;">
+          <strong style="font-size:15px;">Configurar ambulancia privada</strong>
+          <input id="inAmbName" class="input" placeholder="Nombre del servicio (ej. EMI, SEMM, Ambulancia Privada)" required />
+          <input id="inAmbPhone" class="input" placeholder="Teléfono directo de emergencia" required />
+          <button type="submit" class="btn-sm primary" style="align-self:flex-start;">Guardar ambulancia</button>
+        </form>
+      ` : ''}
+      ${showAddContactForm ? `
+        <form class="card card-highlight" onsubmit="addContactInline(event)" style="display:flex; flex-direction:column; gap:8px;">
+          <strong style="font-size:16px;">Nuevo contacto rápido</strong>
+          <input id="inCName" class="input" placeholder="Etiqueta amigable (ej. Mi Hijo, Mi Médico, Mejor Amiga)" required />
+          <input id="inCPhone" class="input" placeholder="Teléfono (ej. +507 6000-0000)" required />
+          <select id="inCChan" class="select">
+            <option value="whatsapp">Mensaje rápido: WhatsApp</option>
+            <option value="telegram">Mensaje rápido: Telegram</option>
+            <option value="wechat">Mensaje rápido: WeChat</option>
+            <option value="sms">Mensaje rápido: SMS</option>
+          </select>
+          <button type="submit" class="btn-giant btn-yes" style="min-height:48px;">Guardar contacto</button>
+        </form>
+      ` : ''}
+      ${family.length === 0 && !showAddContactForm ? `
+        <article class="card" style="text-align:center; padding:18px;">
+          <p style="margin:0 0 12px; font-size:15px; color:var(--muted);">Aún no tienes contactos rápidos guardados. Agrega a tu familia, médico o amigos para llamarlos o escribirles en 1 toque.</p>
+          <button class="btn-giant btn-primary" style="min-height:50px;" onclick="showAddContactForm=true; render()">+ Agregar mi primer contacto</button>
+        </article>
+      ` : ''}
       ${family.map(c => `
         <div class="card" style="padding:14px; display:flex; flex-direction:column; gap:10px;">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
@@ -808,9 +1111,11 @@ function render() {
         </div>
       `).join('')}
 
-      <div class="section-heading" style="margin-top:8px;">
-        <h2>${tr('providersTitle')}</h2>
-      </div>
+      ${providers.length > 0 ? `
+        <div class="section-heading" style="margin-top:8px;">
+          <h2>${tr('providersTitle')}</h2>
+        </div>
+      ` : ''}
       ${providers.map(c => `
         <a class="call-card" href="tel:${c.phone.replace(/[^\d+]/g, '')}" onclick="initiateDirectCall('${c.name}', '${c.phone}')">
           <div>
@@ -834,6 +1139,11 @@ function render() {
         ${tr('sendSuperWa')}
       </button>
 
+      ${appState.supermarket.length === 0 ? `
+        <article class="card" style="text-align:center; padding:18px;">
+          <p style="margin:0; font-size:15px; color:var(--muted);">Tu lista de compras está limpia. Toca <strong>"Dictar productos por voz"</strong> o escribe tu primer producto abajo.</p>
+        </article>
+      ` : ''}
       ${appState.supermarket.map(item => `
         <button class="super-row ${item.needed ? 'needed' : ''}" onclick="toggleSuperItem('${item.id}')">
           <div>
@@ -861,6 +1171,11 @@ function render() {
         <span class="badge badge-primary">${appState.events.length} eventos</span>
       </div>
 
+      ${appState.events.length === 0 ? `
+        <article class="card" style="text-align:center; padding:16px;">
+          <p style="margin:0; font-size:15px; color:var(--muted);">Aún no has creado grupos ni reuniones. Organiza familia, amigas, vecinos, escuela o clientes abajo y compártelo por WhatsApp.</p>
+        </article>
+      ` : ''}
       ${appState.events.map(ev => `
         <article class="card">
           <div class="card-meta">
